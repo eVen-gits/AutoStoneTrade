@@ -1,0 +1,10 @@
+## Interface: 16001
+## Title: AutoStoneTrade
+## Notes: Puts your best Healthstone into a trade another player opens with you, and takes it back out when they add an item. You still press Trade yourself.
+## Version: 1.0.0
+## Category: Inventory
+## IconTexture: Interface\Icons\INV_Stone_04
+## X-License: MIT
+## SavedVariables: AutoStoneTradeDB
+
+AutoStoneTrade.lua
