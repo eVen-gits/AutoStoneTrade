@@ -1,5 +1,10 @@
 # Changes
 
+## 1.0.1 (2026-12-26)
+
+- First published release on GitHub and CurseForge. The addon is unchanged from 1.0.0;
+  only the release packaging was fixed.
+
 ## 1.0.0 (2026-12-26)
 
 - First release. When another player opens a trade with you, your best Healthstone

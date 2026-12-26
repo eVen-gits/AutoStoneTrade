@@ -3,6 +3,8 @@ package-as: AutoStoneTrade
 enable-nolib-creation: no
 
 # The addon lives in the AutoStoneTrade folder at the top of the repository.
+# The packager copies the repository into AutoStoneTrade/, so move-folders lifts
+# AutoStoneTrade/AutoStoneTrade up one level, where the packager finds the TOC.
 # X-Curse-Project-ID is set in AutoStoneTrade/AutoStoneTrade.toc.
 ignore:
   - tests
@@ -14,3 +16,6 @@ ignore:
 manual-changelog:
   filename: CHANGES.md
   markup-type: markdown
+
+move-folders:
+  AutoStoneTrade/AutoStoneTrade: AutoStoneTrade
