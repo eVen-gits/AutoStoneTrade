@@ -78,25 +78,24 @@ function hooksecurefunc(name, fn)
   local orig = _G[name]
   _G[name] = function(...) local r = orig(...); fn(...); return r end
 end
-local frames, boxes, panels = {}, {}, {}
-local function widget(kind)
-  local w = { reg = {}, kind = kind, shows = {}, checked = false }
-  return setmetatable(w, { __index = function() return function() end end })
-end
-function CreateFrame(kind)
-  local f = widget(kind)
+local frames, panels = {}, {}
+function CreateFrame()
+  local f = { reg = {} }
   function f:RegisterEvent(e) self.reg[e] = true end
-  function f:SetScript(name, fn) if name == "OnEvent" then self.onEvent = fn else self[name] = fn end end
-  function f:HookScript(name, fn) if name == "OnShow" then table.insert(self.shows, fn) end end
-  function f:CreateFontString() return widget("FontString") end
-  function f:SetChecked(v) self.checked = v end
-  function f:GetChecked() return self.checked end
+  function f:SetScript(_, fn) self.onEvent = fn end
   table.insert(frames, f)
-  if kind == "CheckButton" then table.insert(boxes, f) end
   return f
 end
 Settings = {
-  RegisterCanvasLayoutCategory = function(panel, name) table.insert(panels, name); panels.panel = panel; return { panel = panel } end,
+  VarType = { Boolean = "boolean" },
+  RegisterVerticalLayoutCategory = function(name) panels.name = name; return { boxes = {} } end,
+  RegisterAddOnSetting = function(cat, _, key, tbl)
+    return { GetValue = function() return tbl[key] end, SetValue = function(_, v) tbl[key] = v end }
+  end,
+  RegisterProxySetting = function(cat, _, _, _, _, get, set)
+    return { GetValue = function() return get() end, SetValue = function(_, v) set(v) end }
+  end,
+  CreateCheckbox = function(cat, setting) table.insert(cat.boxes, setting) end,
   RegisterAddOnCategory = function(cat) panels.registered = cat end,
 }
 SlashCmdList = {}
@@ -149,6 +148,11 @@ world.target[1] = nil; fire("TRADE_TARGET_ITEM_CHANGED", 1)
 fire("TRADE_PLAYER_ITEM_CHANGED", 1); fire("BAG_UPDATE", 0)
 advance(5)
 check(stoneInTrade() == nil and world.clicks == 2, "stone is not put back later in the same trade (the aura's BAG_UPDATE re-add bug)")
+
+-- 2b. A target-side change that leaves their side empty is no reason to take the stone out
+reset(); world.bags[0][1] = { id = 19013, count = 1 }
+open(); advance(1); fire("TRADE_TARGET_ITEM_CHANGED", 1)
+check(stoneInTrade() ~= nil, "stone stays when their side is still empty")
 
 -- 3. Partner already offered something before the stone went in: leave the trade alone
 reset()
@@ -209,14 +213,16 @@ SlashCmdList.AUTOSTONETRADE("mode keep"); open(); advance(1)
 world.target[1] = 2589; fire("TRADE_TARGET_ITEM_CHANGED", 1)
 check(stoneInTrade() ~= nil and not world.cancelled, "mode keep: stone stays in the trade")
 
--- 11. Options > AddOns page: registered once, boxes mirror and change the saved settings
-check(#panels == 1 and panels[1] == "AutoStoneTrade" and panels.registered, "options page registered under AddOns")
+-- 11. Options > AddOns page: registered once, its two boxes read and write the saved settings
+local boxes = panels.registered and panels.registered.boxes
+check(panels.name == "AutoStoneTrade" and boxes and #boxes == 2, "options page registered under AddOns with two boxes")
 reset(); AutoStoneTradeDB.enabled, AutoStoneTradeDB.mode = true, "remove"
-for _, f in ipairs(panels.panel.shows) do f() end
-check(boxes[1].checked == true and boxes[2].checked == true, "boxes show the saved settings")
-boxes[2]:SetChecked(false); boxes[2].OnClick(boxes[2])
+check(boxes[1]:GetValue() == true and boxes[2]:GetValue() == true, "boxes show the saved settings")
+boxes[2]:SetValue(false)
 check(AutoStoneTradeDB.mode == "keep", "unticking take-out stores mode keep")
-boxes[1]:SetChecked(false); boxes[1].OnClick(boxes[1])
+boxes[2]:SetValue(true)
+check(AutoStoneTradeDB.mode == "remove", "ticking take-out stores mode remove")
+boxes[1]:SetValue(false)
 check(AutoStoneTradeDB.enabled == false, "unticking the first box switches the addon off")
 
 -- 12. Settings: persisted in the saved table, bad input rejected, missing keys defaulted

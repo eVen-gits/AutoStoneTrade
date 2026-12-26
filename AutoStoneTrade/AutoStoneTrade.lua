@@ -10,8 +10,8 @@ local STONES = { -- best first: Major, Greater, plain, Lesser, Minor; 2/2, 1/2, 
   19013, 19012, 9421, 19011, 19010, 5510, 19009, 19008, 5509,
   19007, 19006, 5511, 19005, 19004, 5512,
 }
-local IS_STONE = {}
-for _, id in ipairs(STONES) do IS_STONE[id] = true end
+local RANK = {} -- item ID to position in STONES, 1 is best
+for i, id in ipairs(STONES) do RANK[id] = i end
 
 local TRADE_SLOTS = 7            -- 1-6 trade, 7 is "will not be traded"
 local RETRY_DELAY, MAX_TRIES = 0.2, 15 -- Forever fills trade slots a moment after TRADE_SHOW
@@ -23,34 +23,20 @@ local DEFAULTS = { enabled = true, mode = "remove" }
 local db
 local state = { open = false, gen = 0, placed = false, removed = false, selfOpenedAt = nil, mine = false }
 
-local ns = {}
-
--- Options > AddOns page. Canvas layout is what Forever's Settings API takes
--- from addons; pcall keeps a missing or changed API from breaking the addon.
-function ns.BuildOptions(settings)
-  if not (Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory) then return end
-  local panel = CreateFrame("Frame")
-  panel.name = "AutoStoneTrade"
-  local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-  title:SetPoint("TOPLEFT", 16, -16)
-  title:SetText("AutoStoneTrade")
-
-  local function checkbox(y, label, get, set)
-    local box = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
-    box:SetPoint("TOPLEFT", 16, y)
-    local text = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    text:SetPoint("LEFT", box, "RIGHT", 4, 0)
-    text:SetText(label)
-    box:SetScript("OnClick", function(self) set(self:GetChecked() and true or false) end)
-    panel:HookScript("OnShow", function() box:SetChecked(get()) end)
-  end
-  checkbox(-48, "Put my best Healthstone into trades other players open",
-    function() return settings.enabled end, function(v) settings.enabled = v end)
-  checkbox(-80, "Take the stone back out when they add an item (otherwise it stays in the trade)",
-    function() return settings.mode == "remove" end, function(v) settings.mode = v and "remove" or "keep" end)
-
-  local ok, category = pcall(Settings.RegisterCanvasLayoutCategory, panel, "AutoStoneTrade")
-  if ok and category then pcall(Settings.RegisterAddOnCategory, category) end
+-- Options > AddOns page: a vertical layout, drawn like the game's own settings.
+-- The take-out box is a proxy because it maps a boolean onto db.mode.
+local function buildOptions()
+  if not (Settings and Settings.RegisterVerticalLayoutCategory) then return end
+  local category = Settings.RegisterVerticalLayoutCategory("AutoStoneTrade")
+  local enabled = Settings.RegisterAddOnSetting(category, "AutoStoneTrade_enabled", "enabled", db,
+    Settings.VarType.Boolean, "Trade my best Healthstone", DEFAULTS.enabled)
+  Settings.CreateCheckbox(category, enabled, "Put your best Healthstone into trades other players open.")
+  local takeOut = Settings.RegisterProxySetting(category, "AutoStoneTrade_takeOut", Settings.VarType.Boolean,
+    "Take it back out when they add an item", true,
+    function() return db.mode == "remove" end,
+    function(v) db.mode = v and "remove" or "keep" end)
+  Settings.CreateCheckbox(category, takeOut, "Off keeps the stone in the trade.")
+  Settings.RegisterAddOnCategory(category)
 end
 
 local function public(v) return not (issecretvalue and issecretvalue(v)) end
@@ -75,27 +61,27 @@ local function playerSlots()
     if not ok or not public(name) or not public(texture) or not public(itemID) then return nil, true, false end
     if name or texture or (itemID and itemID > 0) then
       any = true
-      if itemID and IS_STONE[itemID] and not stoneSlot then stoneSlot = slot end
+      if itemID and RANK[itemID] and not stoneSlot then stoneSlot = slot end
     end
   end
   return stoneSlot, any, true
 end
 
 local function findStone()
-  for _, wanted in ipairs(STONES) do
-    for bag = 0, NUM_BAG_SLOTS or 4 do
-      local n = C_Container.GetContainerNumSlots(bag)
-      if public(n) and n then
-        for slot = 1, n do
-          local info = C_Container.GetContainerItemInfo(bag, slot)
-          if info and public(info.itemID) and info.itemID == wanted
-              and public(info.isLocked) and not info.isLocked then
-            return bag, slot, info.stackCount or 1
-          end
+  local bestBag, bestSlot, bestCount, bestRank
+  for bag = 0, NUM_BAG_SLOTS or 4 do
+    local n = C_Container.GetContainerNumSlots(bag)
+    if public(n) and n then
+      for slot = 1, n do
+        local info = C_Container.GetContainerItemInfo(bag, slot)
+        local rank = info and public(info.itemID) and RANK[info.itemID]
+        if rank and (not bestRank or rank < bestRank) and public(info.isLocked) and not info.isLocked then
+          bestBag, bestSlot, bestCount, bestRank = bag, slot, info.stackCount or 1, rank
         end
       end
     end
   end
+  return bestBag, bestSlot, bestCount
 end
 
 -- returns true when it is worth trying again shortly
@@ -156,7 +142,7 @@ frame:SetScript("OnEvent", function(_, event, arg1)
         if db[k] == nil then db[k] = v end
       end
       if not MODES[db.mode] then db.mode = DEFAULTS.mode end
-      ns.BuildOptions(db)
+      buildOptions()
     end
   elseif event == "TRADE_SHOW" then
     state.gen = state.gen + 1
