@@ -3,8 +3,8 @@
 -- the trade. When they put an item into the trade, take the stone back out.
 -- The trade stays open and you still press Trade yourself: the game keeps
 -- trade acceptance for a real click. AcceptTrade is deliberately never called.
--- What happens when they add an item is the "mode" setting: remove (default),
--- keep or cancel.
+-- What happens when they add an item is the "mode" setting: remove (default)
+-- or keep. Both are in Options > AddOns > AutoStoneTrade and under /ast.
 
 local STONES = { -- best first: Major, Greater, plain, Lesser, Minor; 2/2, 1/2, 0/2 talent
   19013, 19012, 9421, 19011, 19010, 5510, 19009, 19008, 5509,
@@ -17,11 +17,41 @@ local TRADE_SLOTS = 7            -- 1-6 trade, 7 is "will not be traded"
 local RETRY_DELAY, MAX_TRIES = 0.2, 15 -- Forever fills trade slots a moment after TRADE_SHOW
 local SELF_OPEN_WINDOW = 3       -- seconds: a trade that opens this soon after you asked is yours
 
-local MODES = { remove = true, keep = true, cancel = true }
+local MODES = { remove = true, keep = true }
 local DEFAULTS = { enabled = true, mode = "remove" }
 
 local db
-local state = { open = false, gen = 0, placed = false, removed = false, selfOpenedAt = nil }
+local state = { open = false, gen = 0, placed = false, removed = false, selfOpenedAt = nil, mine = false }
+
+local ns = {}
+
+-- Options > AddOns page. Canvas layout is what Forever's Settings API takes
+-- from addons; pcall keeps a missing or changed API from breaking the addon.
+function ns.BuildOptions(settings)
+  if not (Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory) then return end
+  local panel = CreateFrame("Frame")
+  panel.name = "AutoStoneTrade"
+  local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+  title:SetPoint("TOPLEFT", 16, -16)
+  title:SetText("AutoStoneTrade")
+
+  local function checkbox(y, label, get, set)
+    local box = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
+    box:SetPoint("TOPLEFT", 16, y)
+    local text = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    text:SetPoint("LEFT", box, "RIGHT", 4, 0)
+    text:SetText(label)
+    box:SetScript("OnClick", function(self) set(self:GetChecked() and true or false) end)
+    panel:HookScript("OnShow", function() box:SetChecked(get()) end)
+  end
+  checkbox(-48, "Put my best Healthstone into trades other players open",
+    function() return settings.enabled end, function(v) settings.enabled = v end)
+  checkbox(-80, "Take the stone back out when they add an item (otherwise it stays in the trade)",
+    function() return settings.mode == "remove" end, function(v) settings.mode = v and "remove" or "keep" end)
+
+  local ok, category = pcall(Settings.RegisterCanvasLayoutCategory, panel, "AutoStoneTrade")
+  if ok and category then pcall(Settings.RegisterAddOnCategory, category) end
+end
 
 local function public(v) return not (issecretvalue and issecretvalue(v)) end
 
@@ -72,7 +102,7 @@ end
 local function tryPlace(gen)
   if gen ~= state.gen or not state.open or state.placed or state.removed then return false end
   if not db.enabled then return false end
-  if state.selfOpenedAt and GetTime() - state.selfOpenedAt <= SELF_OPEN_WINDOW then return false end
+  if state.mine then return false end
   if InCombatLockdown() then return false end
   local target = targetHasItem()
   if target == "unknown" then return true end
@@ -104,11 +134,6 @@ local function onTargetItem()
   if not state.placed or state.removed or not db.enabled then return end
   if db.mode == "keep" then return end
   if targetHasItem() == "no" then return end
-  if db.mode == "cancel" then
-    state.removed = true
-    CancelTrade()
-    return
-  end
   local stoneSlot = playerSlots()
   if not stoneSlot then return end
   if GetCursorInfo() then return end -- never drop something you are holding
@@ -131,16 +156,20 @@ frame:SetScript("OnEvent", function(_, event, arg1)
         if db[k] == nil then db[k] = v end
       end
       if not MODES[db.mode] then db.mode = DEFAULTS.mode end
+      ns.BuildOptions(db)
     end
   elseif event == "TRADE_SHOW" then
     state.gen = state.gen + 1
     state.open, state.placed, state.removed = true, false, false
+    -- Decided once: a trade you asked for within the window is yours, however long slots take to fill.
+    state.mine = state.selfOpenedAt ~= nil and GetTime() - state.selfOpenedAt <= SELF_OPEN_WINDOW
+    state.selfOpenedAt = nil
     schedule(state.gen, 1)
   elseif event == "TRADE_TARGET_ITEM_CHANGED" then
     onTargetItem()
   elseif event == "TRADE_CLOSED" then
     state.gen = state.gen + 1
-    state.open, state.selfOpenedAt = false, nil
+    state.open, state.mine = false, false
   end
 end)
 
@@ -157,7 +186,7 @@ SlashCmdList.AUTOSTONETRADE = function(msg)
   elseif cmd == "mode" and MODES[arg] then
     db.mode = arg
   elseif cmd ~= "" and cmd ~= "status" then
-    say("/ast on | off | mode remove | keep | cancel")
+    say("/ast on | off | mode remove | keep")
     return
   end
   say((db.enabled and "on" or "off") .. ", when they add an item: " .. db.mode)

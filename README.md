@@ -10,8 +10,9 @@ Trade yourself.
 - `/ast on` / `/ast off` – enable or disable.
 - `/ast mode remove` – (default) take the stone back out into its bag slot; the trade stays open.
 - `/ast mode keep` – leave the stone in the trade.
-- `/ast mode cancel` – cancel the trade.
 - `/ast` – show the current setting.
+
+The same two settings are in Options > AddOns > AutoStoneTrade.
 
 Settings are saved in `AutoStoneTradeDB`. Trades you start yourself, trades in
 combat, with a busy cursor or with items already offered are left alone.

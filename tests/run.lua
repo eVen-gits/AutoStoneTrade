@@ -1,4 +1,4 @@
--- Stub test for the AutoStoneTrade lab sketch. Run: lua5.1 tests/run.lua <path to AutoStoneTrade.lua>
+-- Stub test for AutoStoneTrade. Run: lua5.1 tests/run.lua <path to AutoStoneTrade.lua>
 -- It models bags, cursor and both sides of a trade the way the game's own trade
 -- frame uses them. It cannot prove in-game behaviour, only the addon's logic.
 local addonPath = assert(arg[1], "usage: lua5.1 run.lua AutoStoneTrade.lua")
@@ -74,19 +74,31 @@ end
 function AcceptTrade() world.accepted = true end
 function CancelTrade() world.cancelled = true end
 function InitiateTrade(unit) end
-local hooks = {}
 function hooksecurefunc(name, fn)
   local orig = _G[name]
   _G[name] = function(...) local r = orig(...); fn(...); return r end
 end
-local frames = {}
-function CreateFrame()
-  local f = { reg = {} }
+local frames, boxes, panels = {}, {}, {}
+local function widget(kind)
+  local w = { reg = {}, kind = kind, shows = {}, checked = false }
+  return setmetatable(w, { __index = function() return function() end end })
+end
+function CreateFrame(kind)
+  local f = widget(kind)
   function f:RegisterEvent(e) self.reg[e] = true end
-  function f:SetScript(_, fn) self.onEvent = fn end
+  function f:SetScript(name, fn) if name == "OnEvent" then self.onEvent = fn else self[name] = fn end end
+  function f:HookScript(name, fn) if name == "OnShow" then table.insert(self.shows, fn) end end
+  function f:CreateFontString() return widget("FontString") end
+  function f:SetChecked(v) self.checked = v end
+  function f:GetChecked() return self.checked end
   table.insert(frames, f)
+  if kind == "CheckButton" then table.insert(boxes, f) end
   return f
 end
+Settings = {
+  RegisterCanvasLayoutCategory = function(panel, name) table.insert(panels, name); panels.panel = panel; return { panel = panel } end,
+  RegisterAddOnCategory = function(cat) panels.registered = cat end,
+}
 SlashCmdList = {}
 fire = function(event, ...)
   table.insert(world.events, event)
@@ -132,8 +144,11 @@ check(stoneInTrade() == nil, "stone removed after the partner adds an item")
 check(world.cursor == nil, "cursor is empty afterwards")
 check(world.bags[2][7] and world.bags[2][7].locked == false, "stone is back in bag 2 slot 7, unlocked")
 check(not world.cancelled, "trade is not cancelled, only the stone is taken out")
+-- the partner takes their item back and bags change: the empty trade must not tempt a re-add
+world.target[1] = nil; fire("TRADE_TARGET_ITEM_CHANGED", 1)
+fire("TRADE_PLAYER_ITEM_CHANGED", 1); fire("BAG_UPDATE", 0)
 advance(5)
-check(stoneInTrade() == nil, "stone is not put back later in the same trade (the aura's BAG_UPDATE re-add bug)")
+check(stoneInTrade() == nil and world.clicks == 2, "stone is not put back later in the same trade (the aura's BAG_UPDATE re-add bug)")
 
 -- 3. Partner already offered something before the stone went in: leave the trade alone
 reset()
@@ -150,6 +165,11 @@ check(stoneInTrade() == nil, "no stone in a trade you opened yourself")
 close(); world.now = world.now + 10
 open(); advance(1)
 check(stoneInTrade() ~= nil, "a later trade the partner opens still gets a stone")
+
+-- 4b. Your own trade that opens 2.9 s after you asked stays yours: decided at TRADE_SHOW, not when the 0.2 s wait ends
+reset(); world.bags[0][1] = { id = 19013, count = 1 }
+InitiateTrade("target"); advance(2.9); open(); advance(1)
+check(stoneInTrade() == nil and world.clicks == 0, "own trade opening just inside the 3 s window gets no stone, even though the wait ends outside it")
 
 -- 5. No healthstone in bags, in combat, or holding something: nothing happens
 reset(); open(); advance(1)
@@ -189,11 +209,15 @@ SlashCmdList.AUTOSTONETRADE("mode keep"); open(); advance(1)
 world.target[1] = 2589; fire("TRADE_TARGET_ITEM_CHANGED", 1)
 check(stoneInTrade() ~= nil and not world.cancelled, "mode keep: stone stays in the trade")
 
--- 11. mode cancel: CancelTrade is called, nothing is accepted
-reset(); world.bags[0][1] = { id = 19013, count = 1 }
-SlashCmdList.AUTOSTONETRADE("mode cancel"); open(); advance(1)
-world.target[1] = 2589; fire("TRADE_TARGET_ITEM_CHANGED", 1)
-check(world.cancelled and not world.accepted, "mode cancel: trade cancelled, never accepted")
+-- 11. Options > AddOns page: registered once, boxes mirror and change the saved settings
+check(#panels == 1 and panels[1] == "AutoStoneTrade" and panels.registered, "options page registered under AddOns")
+reset(); AutoStoneTradeDB.enabled, AutoStoneTradeDB.mode = true, "remove"
+for _, f in ipairs(panels.panel.shows) do f() end
+check(boxes[1].checked == true and boxes[2].checked == true, "boxes show the saved settings")
+boxes[2]:SetChecked(false); boxes[2].OnClick(boxes[2])
+check(AutoStoneTradeDB.mode == "keep", "unticking take-out stores mode keep")
+boxes[1]:SetChecked(false); boxes[1].OnClick(boxes[1])
+check(AutoStoneTradeDB.enabled == false, "unticking the first box switches the addon off")
 
 -- 12. Settings: persisted in the saved table, bad input rejected, missing keys defaulted
 reset()
