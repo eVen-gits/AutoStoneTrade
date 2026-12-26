@@ -5,6 +5,7 @@
 ## Category: Inventory
 ## IconTexture: Interface\Icons\INV_Stone_04
 ## X-License: MIT
+## X-Curse-Project-ID: 1905647
 ## SavedVariables: AutoStoneTradeDB
 
 AutoStoneTrade.lua

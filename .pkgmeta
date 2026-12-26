@@ -3,8 +3,7 @@ package-as: AutoStoneTrade
 enable-nolib-creation: no
 
 # The addon lives in the AutoStoneTrade folder at the top of the repository.
-# X-Curse-Project-ID is not set yet: add it to AutoStoneTrade/AutoStoneTrade.toc
-# once the CurseForge project exists, and the release uploads there too.
+# X-Curse-Project-ID is set in AutoStoneTrade/AutoStoneTrade.toc.
 ignore:
   - tests
   - .github
